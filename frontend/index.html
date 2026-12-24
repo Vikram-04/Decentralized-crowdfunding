@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Crowdfunding DApp</title>
+    <script src="https://cdn.jsdelivr.net/npm/ethers@6.7.0/dist/ethers.umd.min.js"></script>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        max-width: 800px;
+        margin: 0 auto;
+        padding: 20px;
+      }
+      .container {
+        margin-bottom: 20px;
+      }
+      button {
+        padding: 10px 15px;
+        margin: 5px;
+        cursor: pointer;
+      }
+      input {
+        padding: 8px;
+        margin: 5px;
+      }
+      .campaign {
+        border: 1px solid #ccc;
+        padding: 10px;
+        margin: 10px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Decentralized Crowdfunding DApp</h1>
+
+    <div class="container">
+      <h2>Connect Wallet</h2>
+      <button id="connectButton">Connect MetaMask</button>
+      <p id="account">Not connected</p>
+    </div>
+
+    <div class="container">
+      <h2>Contract Address</h2>
+      <input
+        type="text"
+        id="contractAddressInput"
+        placeholder="Enter contract address"
+      />
+      <button id="setContractButton">Set Contract Address</button>
+      <p id="contractAddressText">Contract not set</p>
+    </div>
+
+    <div class="container">
+      <h2>Create Campaign</h2>
+      <input type="text" id="campaignTitle" placeholder="Campaign Title" />
+      <input
+        type="number"
+        id="targetAmount"
+        placeholder="Target Amount (ETH)"
+      />
+      <input
+        type="text"
+        id="deadline"
+        placeholder="Deadline (Unix timestamp)"
+      />
+      <p style="font-size: 0.9em; color: #555; margin: 0 5px 10px 5px">
+        Enter a future Unix timestamp in seconds, not a simple small number.
+        Example: <code>Math.floor(Date.now()/1000) + 3600</code> or click the
+        button.
+      </p>
+      <button id="fillDeadlineButton">Set deadline +1 hour</button>
+      <button id="createButton">Create Campaign</button>
+    </div>
+
+    <div class="container">
+      <h2>Contribute to Campaign</h2>
+      <input type="number" id="campaignId" placeholder="Campaign ID" />
+      <input type="number" id="contributeAmount" placeholder="Amount (ETH)" />
+      <button id="contributeButton">Contribute</button>
+    </div>
+
+    <div class="container">
+      <h2>Withdraw Funds</h2>
+      <input type="number" id="withdrawId" placeholder="Campaign ID" />
+      <button id="withdrawButton">Withdraw Funds</button>
+    </div>
+
+    <div class="container">
+      <h2>Campaigns</h2>
+      <button id="loadButton">Load Campaigns</button>
+      <div id="campaignsList"></div>
+    </div>
+
+    <script>
+      let provider, signer, contract;
+      let contractAddress = "";
+
+      const abi = [
+        {
+          inputs: [
+            { internalType: "uint256", name: "_target", type: "uint256" },
+            { internalType: "uint256", name: "_deadline", type: "uint256" },
+            { internalType: "string", name: "_title", type: "string" },
+          ],
+          name: "createCampaign",
+          outputs: [],
+          stateMutability: "nonpayable",
+          type: "function",
+        },
+        {
+          inputs: [
+            { internalType: "uint256", name: "_campaignId", type: "uint256" },
+          ],
+          name: "contribute",
+          outputs: [],
+          stateMutability: "payable",
+          type: "function",
+        },
+        {
+          inputs: [
+            { internalType: "uint256", name: "_campaignId", type: "uint256" },
+          ],
+          name: "withdrawFunds",
+          outputs: [],
+          stateMutability: "nonpayable",
+          type: "function",
+        },
+        {
+          inputs: [],
+          name: "getCampaigns",
+          outputs: [
+            {
+              components: [
+                { internalType: "uint256", name: "id", type: "uint256" },
+                { internalType: "address", name: "creator", type: "address" },
+                { internalType: "uint256", name: "target", type: "uint256" },
+                { internalType: "uint256", name: "deadline", type: "uint256" },
+                {
+                  internalType: "uint256",
+                  name: "amountRaised",
+                  type: "uint256",
+                },
+                { internalType: "bool", name: "withdrawn", type: "bool" },
+                { internalType: "string", name: "title", type: "string" },
+              ],
+              internalType: "struct Crowdfunding.Campaign[]",
+              name: "",
+              type: "tuple[]",
+            },
+          ],
+          stateMutability: "view",
+          type: "function",
+        },
+      ];
+
+      async function connectWallet() {
+        if (typeof window.ethereum !== "undefined") {
+          try {
+            await window.ethereum.request({ method: "eth_requestAccounts" });
+            provider = new ethers.BrowserProvider(window.ethereum);
+            signer = await provider.getSigner();
+            if (!contractAddress) {
+              alert("Set the contract address before interacting.");
+              return;
+            }
+            contract = new ethers.Contract(contractAddress, abi, signer);
+            document.getElementById("account").textContent =
+              `Connected: ${await signer.getAddress()}`;
+          } catch (error) {
+            console.error(error);
+            alert("Failed to connect wallet");
+          }
+        } else {
+          alert("MetaMask not installed");
+        }
+      }
+
+      function setContractAddress() {
+        const input = document
+          .getElementById("contractAddressInput")
+          .value.trim();
+        if (!input) {
+          alert("Please enter a contract address");
+          return;
+        }
+        contractAddress = input;
+        document.getElementById("contractAddressText").textContent =
+          `Contract: ${contractAddress}`;
+        if (signer) {
+          contract = new ethers.Contract(contractAddress, abi, signer);
+        }
+      }
+
+      async function createCampaign() {
+        const title = document.getElementById("campaignTitle").value;
+        const target = ethers.parseEther(
+          document.getElementById("targetAmount").value,
+        );
+        const deadlineValue = document.getElementById("deadline").value.trim();
+        const deadline = Number(deadlineValue);
+
+        if (!deadlineValue || Number.isNaN(deadline)) {
+          alert("Enter a valid numeric Unix timestamp for the deadline.");
+          return;
+        }
+
+        try {
+          const tx = await contract.createCampaign(target, deadline, title);
+          await tx.wait();
+          alert("Campaign created!");
+          loadCampaigns();
+        } catch (error) {
+          console.error(error);
+          alert("Failed to create campaign");
+        }
+      }
+
+      function fillDeadline() {
+        const timestamp = Math.floor(Date.now() / 1000) + 3600;
+        document.getElementById("deadline").value = timestamp;
+      }
+
+      async function contribute() {
+        const id = document.getElementById("campaignId").value;
+        const amount = ethers.parseEther(
+          document.getElementById("contributeAmount").value,
+        );
+
+        try {
+          const tx = await contract.contribute(id, { value: amount });
+          await tx.wait();
+          alert("Contribution successful!");
+          loadCampaigns();
+        } catch (error) {
+          console.error(error);
+          alert("Failed to contribute");
+        }
+      }
+
+      async function withdrawFunds() {
+        const id = document.getElementById("withdrawId").value;
+
+        try {
+          const tx = await contract.withdrawFunds(id);
+          await tx.wait();
+          alert("Funds withdrawn!");
+          loadCampaigns();
+        } catch (error) {
+          console.error(error);
+          alert("Failed to withdraw funds");
+        }
+      }
+
+      async function loadCampaigns() {
+        try {
+          const campaigns = await contract.getCampaigns();
+          const list = document.getElementById("campaignsList");
+          list.innerHTML = "";
+
+          campaigns.forEach((campaign) => {
+            const div = document.createElement("div");
+            div.className = "campaign";
+            div.innerHTML = `
+                        <h3>${campaign.title}</h3>
+                        <p>ID: ${campaign.id}</p>
+                        <p>Creator: ${campaign.creator}</p>
+                        <p>Target: ${ethers.formatEther(campaign.target)} ETH</p>
+                        <p>Raised: ${ethers.formatEther(campaign.amountRaised)} ETH</p>
+                        <p>Deadline: ${new Date(Number(campaign.deadline) * 1000).toLocaleString()}</p>
+                        <p>Withdrawn: ${campaign.withdrawn ? "Yes" : "No"}</p>
+                    `;
+            list.appendChild(div);
+          });
+        } catch (error) {
+          console.error(error);
+          alert("Failed to load campaigns");
+        }
+      }
+
+      document
+        .getElementById("connectButton")
+        .addEventListener("click", connectWallet);
+      document
+        .getElementById("setContractButton")
+        .addEventListener("click", setContractAddress);
+      document
+        .getElementById("createButton")
+        .addEventListener("click", createCampaign);
+      document
+        .getElementById("fillDeadlineButton")
+        .addEventListener("click", fillDeadline);
+      document
+        .getElementById("contributeButton")
+        .addEventListener("click", contribute);
+      document
+        .getElementById("withdrawButton")
+        .addEventListener("click", withdrawFunds);
+      document
+        .getElementById("loadButton")
+        .addEventListener("click", loadCampaigns);
+    </script>
+  </body>
+</html>
